@@ -1,0 +1,446 @@
+{
+  "name": "Ai email triage +  auto responder",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "filters": {
+          "includeSpamTrash": true,
+          "readStatus": "unread"
+        }
+      },
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        -224
+      ],
+      "id": "ba6a0b00-7ded-47c5-bf18-dc8c0625a9f3",
+      "name": "Gmail Trigger",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "NzZPAUyUuxSzPK33",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "34d08097-1edc-481d-b622-b5aaf1950f14",
+              "name": "From",
+              "value": "={{ $json.From }}",
+              "type": "string"
+            },
+            {
+              "id": "6310746f-c47f-4d59-9387-c1dae5cce1af",
+              "name": "Subject",
+              "value": "={{ $json.Subject }}",
+              "type": "string"
+            },
+            {
+              "id": "bc275b3a-7196-4427-ac91-a22e0c99791b",
+              "name": "snippet",
+              "value": "={{ $json.snippet }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        -224
+      ],
+      "id": "ed054a18-6987-476b-b712-1dd55b3dab24",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Analyze the following email metadata and classify its intent into exactly one of these categories: [Complaint, Spam, Inquiry, Urgent].\n\nEMAIL DATA:\nSubject: {{ $json.Subject }}\nSnippet: {{ $json.snippet }}\nFrom: {{ $json.From }}\n\nCRITERIA:\n- Complaint: Dissatisfaction with service, bugs, or negative feedback.\n- Spam: Marketing, unsolicited job alerts (if not requested), or promotional junk.\n- Inquiry: General questions, seeking information, or job application interests.\n- Urgent: Requires immediate action, contains time-sensitive keywords (e.g., \"Final notice\", \"Immediate action\").\n\nReturn ONLY a raw JSON object with the following structure:\n{\n  \"intent\": \"category_name\",\n  \"confidence_score\": 0.0 to 1.0,\n  \"reasoning\": \"Short explanation of why this category was chosen\"\n}",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        448,
+        -224
+      ],
+      "id": "9a64640e-795a-46ff-8138-67a7608a1477",
+      "name": "Email Intent classifier"
+    },
+    {
+      "parameters": {
+        "model": "gemma3:latest",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [
+        528,
+        0
+      ],
+      "id": "963c6747-14cf-4dd6-9825-46c96a319811",
+      "name": "Ollama Chat Model",
+      "credentials": {
+        "ollamaApi": {
+          "id": "wojc53OEOGvy4XYw",
+          "name": "Ollama account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return JSON.parse($json.output.replace(/```json|```/g, \"\").trim());"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        -224
+      ],
+      "id": "cef614ef-da5f-43c0-8cee-d21b4b09d429",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "0fdad3ba-e333-4108-bfc5-0e9ff6ee1414",
+              "leftValue": "={{ $json.intent }}",
+              "rightValue": "span",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1024,
+        -224
+      ],
+      "id": "3b936329-a333-4858-a607-70793c42d5ec",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Act as a professional AI Communications Assistant. Your goal is to draft a high-quality email response based on the incoming message data.\n\n### INPUT DATA:\n- Sender Name: {{ $('Edit Fields').item.json.From }}\n- Detected Intent: {{ $json.intent }}\n- Message Content: {{ $('Edit Fields').item.json.snippet }} (or body)\n\n### INSTRUCTIONS:\n1. **Analyze Intent:** - If 'Inquiry' (e.g., Job Alert): Draft an appreciative response expressing interest or asking for more details.\n   - If 'Complaint': Use an empathetic, problem-solving tone.\n   - If 'Urgent': Be concise, professional, and acknowledge the timeline.\n   - If 'Spam': Draft a polite but firm request to be removed from the list (Unsubscribe).\n\n2. **Personalization:** Address the sender by their name if available. If the name is an email address, use a professional greeting like \"Team [Company Name]\" or \"Hiring Team.\"\n\n3. **Tone:** Keep it \"Soft High-Contrast\"—professional, clear, and modern.\n\n4. **Formatting:** Return the result as a raw JSON object so I can map it directly to a Gmail/Outlook node.\n\n### OUTPUT STRUCTURE (JSON ONLY):\n{\n  \"to\": \"the.cleaned.email@address.com\",\n  \"subject\": \"A compelling, context-aware subject line\",\n  \"email_body\": \"The full body of the email with professional greetings and sign-off\",\n  \"tone_used\": \"Professional/Empathetic/Enthusiastic\"\n}",
+        "hasOutputParser": true,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        1248,
+        -224
+      ],
+      "id": "a7dbde57-4d38-42c1-b1da-9b4b6fbcb83b",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "model": "gemma3:latest",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [
+        1328,
+        0
+      ],
+      "id": "41d3d9ab-0b95-4aa1-9c39-14242c8a9921",
+      "name": "Ollama Chat Model1",
+      "credentials": {
+        "ollamaApi": {
+          "id": "wojc53OEOGvy4XYw",
+          "name": "Ollama account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return JSON.parse($json.output.replace(/```json|```/g, \"\").trim());"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1600,
+        -224
+      ],
+      "id": "cbc982af-26af-4941-a6cf-c45623f76803",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "guildId": {
+          "__rl": true,
+          "value": "1490962075101565009",
+          "mode": "list",
+          "cachedResultName": "n8n playground",
+          "cachedResultUrl": "https://discord.com/channels/1490962075101565009"
+        },
+        "channelId": {
+          "__rl": true,
+          "value": "1490962075768324219",
+          "mode": "list",
+          "cachedResultName": "general",
+          "cachedResultUrl": "https://discord.com/channels/1490962075101565009/1490962075768324219"
+        },
+        "content": "email send successfuly",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [
+        2048,
+        -224
+      ],
+      "id": "1d577160-c392-4c9c-907b-ae01cb31a93f",
+      "name": "Send a message",
+      "webhookId": "e83e7269-b59e-4b88-8893-4b872f357e2d",
+      "credentials": {
+        "discordBotApi": {
+          "id": "bfj6MNHEOQ90xhME",
+          "name": "Discord Bot account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.email_body }}",
+        "options": {
+          "appendAttribution": true,
+          "senderName": "Amar"
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1824,
+        -224
+      ],
+      "id": "d5b9b470-64a1-4b81-b7fa-47a826de4bd8",
+      "name": "Send a message1",
+      "webhookId": "e7d4c884-6d9a-4739-bb27-c7dae762de00",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "NzZPAUyUuxSzPK33",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        48
+      ],
+      "id": "682488be-b7e0-43ba-8808-2ffd69adf7b6",
+      "name": "Error Trigger"
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "guildId": {
+          "__rl": true,
+          "value": "1490962075101565009",
+          "mode": "list",
+          "cachedResultName": "n8n playground",
+          "cachedResultUrl": "https://discord.com/channels/1490962075101565009"
+        },
+        "channelId": {
+          "__rl": true,
+          "value": "1490962075768324219",
+          "mode": "list",
+          "cachedResultName": "general",
+          "cachedResultUrl": "https://discord.com/channels/1490962075101565009/1490962075768324219"
+        },
+        "content": "=Workflow Execution Failed!\nWorkflow Name: {{ $node[\"Error Trigger\"].json[\"workflow\"][\"name\"] }}\nError Message: {{ $node[\"Error Trigger\"].json[\"execution\"][\"error\"][\"message\"] }}\nExecution ID: {{ $node[\"Error Trigger\"].json[\"execution\"][\"id\"] }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [
+        192,
+        64
+      ],
+      "id": "f6c1fb70-0604-4ff1-a3c5-8a4d4079a2d2",
+      "name": "Send a message2",
+      "webhookId": "c30dd7c9-3a3d-4650-b472-2b34622fd437",
+      "credentials": {
+        "discordBotApi": {
+          "id": "bfj6MNHEOQ90xhME",
+          "name": "Discord Bot account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Gmail Trigger": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Email Intent classifier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Email Intent classifier",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Intent classifier": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Send a message1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a message1": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Send a message2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "a8d9c88e-7f80-4d9e-9b87-98a689bd414a",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "a101c9acd98a32d7c65010ab81564b739195b92a83b4f9bd6aa0af8a3d24d5da"
+  },
+  "id": "Xvpzt5ojCQ9sjJ3zo7eja",
+  "tags": []
+}
