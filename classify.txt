@@ -1,0 +1,19 @@
+Analyze the following email metadata and classify its intent into exactly one of these categories: [Complaint, Spam, Inquiry, Urgent].
+
+EMAIL DATA:
+Subject: {{ $json.Subject }}
+Snippet: {{ $json.snippet }}
+From: {{ $json.From }}
+
+CRITERIA:
+- Complaint: Dissatisfaction with service, bugs, or negative feedback.
+- Spam: Marketing, unsolicited job alerts (if not requested), or promotional junk.
+- Inquiry: General questions, seeking information, or job application interests.
+- Urgent: Requires immediate action, contains time-sensitive keywords (e.g., "Final notice", "Immediate action").
+
+Return ONLY a raw JSON object with the following structure:
+{
+  "intent": "category_name",
+  "confidence_score": 0.0 to 1.0,
+  "reasoning": "Short explanation of why this category was chosen"
+}
